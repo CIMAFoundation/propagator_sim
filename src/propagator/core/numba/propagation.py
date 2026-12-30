@@ -9,7 +9,6 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 from numba import jit  # type: ignore
-from numpy.random import lognormal, poisson, random, uniform
 
 from propagator.core.constants import NO_FUEL
 
@@ -19,6 +18,7 @@ from .functions import (
     lhv_fuel,
 )
 from .models import FuelSystem
+from .rng import lognormal, random
 from .tiles import FLAG_FIRE, read_flags
 
 # P_c = P_c0 (1 + P_cd), where P_c0 constant spread_probability of
@@ -92,6 +92,7 @@ def fire_spotting(
     w_dir: float,
     w_speed: float,
     fireline_intensity_value: float,
+    rng: np.random.Generator | None = None,
 ) -> tuple[float, float]:
     """Sample the landing distance and travel time of a single ember.
 
@@ -110,6 +111,8 @@ def fire_spotting(
         The wind speed (km/h)
     fireline_intensity_value : float
         The fireline intensity of the source (emitting) cell (kW/m)
+    rng : numpy.random.Generator, optional
+        Random stream owned by the current realization.
 
     Returns
     -------
@@ -138,7 +141,9 @@ def fire_spotting(
 
     # Lognormal landing distance about the (directional) median.
     median = d_median * directional
-    ember_distance = lognormal(np.log(median), SPOTTING_DISTANCE_LOG_SIGMA)
+    ember_distance = lognormal(
+        rng, np.log(median), SPOTTING_DISTANCE_LOG_SIGMA
+    )
 
     # Travel time uses the wind component along the ember trajectory
     # (U * cos(w_dir - angle)); the alignment is floored to avoid a
@@ -161,6 +166,7 @@ def compute_spotting(
     wind_speed: float,
     fireline_intensity_value: float,
     fuels: FuelSystem,
+    rng: np.random.Generator | None = None,
 ) -> list[tuple[int, int, int, float, float, bool]]:
     """
     Compute ember spotting updates for a given cell.
@@ -189,6 +195,8 @@ def compute_spotting(
         The fireline intensity of the source (emitting) cell (kW/m)
     fuels : FuelSystem
         The fuel system object
+    rng : numpy.random.Generator, optional
+        Random stream owned by the current realization.
 
     Returns
     -------
@@ -202,14 +210,19 @@ def compute_spotting(
     # let numba assign the type
     spotting_updates = []  # type: ignore
 
-    num_embers = min(poisson(LAMBDA_SPOTTING), MAX_SPOTTING_EMBERS)
+    count = (
+        np.random.poisson(LAMBDA_SPOTTING)
+        if rng is None
+        else rng.poisson(LAMBDA_SPOTTING)
+    )
+    num_embers = min(count, MAX_SPOTTING_EMBERS)
 
     if num_embers == 0:
         return spotting_updates
 
     for _ in range(num_embers):
         # calculate angle > uniform distribution
-        ember_angle = uniform(0, 2.0 * np.pi)
+        ember_angle = random(rng) * (2.0 * np.pi)
         # calculate distance > depends on wind speed and direction
         # NOTE: it is computed considering wind speed and direction
         # of the cell of origin of the ember
@@ -218,6 +231,7 @@ def compute_spotting(
             wind_dir,
             wind_speed,
             fireline_intensity_value,
+            rng,
         )
 
         # filter out short embers
@@ -260,12 +274,13 @@ def compute_spotting(
         # by spotting and P_cd is a correction factor that
         # depends on vegetation type and density > set on the fuels system
         P_c = P_C0 * (1 + fuels.prob_ign_by_embers[idx_to])
-        if uniform() > P_c:
+        if random(rng) > P_c:
             continue
 
         # Sample the delay between ember landing and the development of
         # a fire capable of propagation using a lognormal distribution:
         time_to_propagation = lognormal(
+            rng,
             np.log(SPOTTING_TIME_TO_PROPAGATION_MEDIAN),
             SPOTTING_TIME_TO_PROPAGATION_LOG_SIGMA,
         )
@@ -380,6 +395,7 @@ def try_spread_to_neighbour(
     fuels: FuelSystem,
     p_time_fn: Any,
     p_moist_fn: Any,
+    rng: np.random.Generator | None = None,
 ) -> tuple[bool, int, int, int, float, float]:
     """
     Attempt a probabilistic fire spread from a cell to one of its neighbours.
@@ -416,6 +432,8 @@ def try_spread_to_neighbour(
         The function to compute the spread time (must be jit-compiled).
     p_moist_fn: Any
         The function to compute the moisture probability (must be jit-compiled).
+    rng : numpy.random.Generator, optional
+        Random stream owned by the current realization.
 
     Returns
     -------
@@ -463,7 +481,7 @@ def try_spread_to_neighbour(
         p_moist_fn,
     )
 
-    do_propagate = p_prob > random()
+    do_propagate = p_prob > random(rng)
     if not do_propagate:
         return False, row_to, col_to, 0, 0.0, 0.0
 

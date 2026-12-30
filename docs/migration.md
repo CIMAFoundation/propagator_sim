@@ -85,8 +85,8 @@ Use keywords (the documented style) for everything after `veg` and
   `Propagator.from_checkpoint()`.
 - **World coordinates & domain growth** — `origin=(row, col)`,
   `world_bounds()`, in-place `expand()`.
-- **Deterministic seeding** — `seed=...` / `reseed()`; same seed,
-  machine and numba thread count → bitwise-identical runs.
+- **Deterministic seeding** — `seed=...` / `reseed()` give each realization
+  its own random stream. Changing the thread count preserves seeded results.
 - **Tile freezing** — `freeze_dir=...` + `freeze_inactive_tiles()`
   pages burned-out interior tiles to disk with a precomputed output
   cache, keeping RAM proportional to the active front.

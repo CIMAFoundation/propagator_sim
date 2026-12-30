@@ -121,8 +121,7 @@ class PropagatorCLILegacy(BaseSettings):
     )
     seed: Optional[int] = Field(
         None,
-        description="Seed for the simulation RNGs (reproducible for a "
-        "fixed machine and numba thread count)",
+        description="Seed for reproducible per-realization random streams",
     )
     output: Path = Field(
         ...,

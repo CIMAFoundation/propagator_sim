@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and pending ignitions on it are dropped; fuel is untouched and embers in
   flight still land. Front heap events now record the neighbour they came
   from (`FrontHeap::src`, `push_from`, `retain` in Rust; `_front_src` in
-  numba). Seeded runs that never call `extinguish` are unchanged.
+  numba).
 - Rust core: `Propagator` is now `Clone`.
 - Checkpoint format version 3 (numba): adds `front_src`. Version 2 files
   still load, with every event source unknown.
@@ -91,10 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Rust adapter and wasm bindings and included in the web memory guardrail
   for `core: "rust"`.
 
-- Docs: `rust-vs-numba.md` now states that seeded numba runs with more
-  realizations than threads are bitwise repeatable only with the same
-  sequence of `step` windows (the realizations sharing a thread take turns
-  on its RNG), with measurements; the Rust core is unaffected.
+- Numba now keeps a separate random stream for each realization. Worker
+  scheduling, thread count and splitting a step into smaller windows no
+  longer change which random draws a realization receives. Existing seeds
+  produce different sequences than in earlier builds. Rust is unchanged.
 
 ### Added
 
@@ -152,10 +152,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   live simulator without copying front heaps or tile pools — the cheap
   path for wrappers that enlarge the domain as the fire approaches a
   boundary. Same containment/alignment rules as `from_checkpoint`.
-- Deterministic seeding: `Propagator(seed=...)` and `reseed()` seed the
-  JIT kernels' per-thread RNGs; runs with the same seed, machine and
-  numba thread count are bitwise reproducible, and `reseed()` after
-  `restore()` makes rollback continuations deterministic.
+- `Propagator(seed=...)` and `reseed()` initialize the simulator's random
+  streams. Calling `reseed()` after `restore()` makes rollback continuations
+  deterministic.
 - Tile freezing: with `freeze_dir` set, `freeze_inactive_tiles()` pages
   burned-out interior tiles to a fixed-record file on disk and releases
   their memory, keeping the working set proportional to the active front

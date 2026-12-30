@@ -25,9 +25,8 @@ What a checkpoint does **not** capture:
 
 - `fuels`, `p_time_fn` and `p_moist_fn` — these contain JIT-compiled
   functions and must be passed again when rebuilding a simulator.
-- The random number generator state. A run resumed from a checkpoint is
-  statistically equivalent to the original but not a bitwise replay —
-  unless you `reseed()` explicitly (see
+- The random number generator state. To replay a continuation, call
+  `reseed()` with the same seed at the start of each branch (see
   [Reproducibility](#reproducibility)).
 
 ## Rollback
@@ -74,19 +73,22 @@ onto another: state is transferred where the world coordinates overlap.
 
 ## Reproducibility
 
-Pass `seed=` at construction (or call `reseed()` at any point) to seed the
-JIT kernels' per-thread random number generators deterministically:
+Pass `seed=` at construction to give each realization its own repeatable
+random stream. Calling `reseed()` resets all streams on that simulator.
 
 ```python
 sim = Propagator(veg=veg, dem=dem, realizations=100, seed=42)
 ```
 
-Two runs with the same seed produce bitwise-identical results **on the
-same machine with the same numba thread count** (`NUMBA_NUM_THREADS`);
-results are not portable across different thread counts.
+With the same inputs, seed, core and environment, changing the thread
+count leaves the results bitwise identical. Splitting a `step` preserves
+the random streams when the model inputs at each event stay the same.
+Exact results can change across versions or cores.
+In particular, the numba core now draws different sequences from the
+old per-thread implementation for the same seed.
 
-Combining `reseed()` with rollback makes what-if exploration
-deterministic:
+Restoring a checkpoint does not rewind the streams. For repeatable
+what-if runs, seed the first continuation as well as each replay.
 
 ```python
 cp = sim.checkpoint()

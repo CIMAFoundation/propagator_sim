@@ -36,51 +36,42 @@ the same thing to both.
 | Availability | always installed | build the `propagator_rust` wheel |
 | Per-realization state | slices of shared N-D arrays | independent owned structures |
 | Front-heap growth | preallocate + *suspend-and-regrow* | grow `Vec`s on demand |
-| RNG | one per **thread** | one per **realization** |
-| Reproducibility | fixed machine, thread count **and** `step` windows | any thread count or windows |
-| Parallelism | numba `prange` / OpenMP | scoped OS threads over realizations |
+| RNG | one per **realization** | one per **realization** |
+| Reproducibility | independent of thread count | independent of thread count |
+| Parallelism | numba `prange` over realizations | scoped OS threads over realizations |
 | First-step latency | includes JIT warm-up | none |
 
 ## Reproducibility and threading
 
-This is the sharpest practical difference.
+Both cores give each realization its own random stream. For the same
+inputs, seed, core and environment, a seeded run is bitwise reproducible
+across thread counts. Splitting a `step` into smaller windows preserves
+each realization's draw order if the model inputs at each event stay the
+same. In particular, a change in when action moisture decays can still
+affect the spread probabilities.
 
-The **numba core** gives each worker *thread* its own RNG (`reseed(seed)`
-seeds thread `i` with `seed + i`) and partitions realizations statically
-across threads. Two runs with the same seed are bitwise-identical only on the
-same machine **and** with the same numba thread count (`NUMBA_NUM_THREADS`);
-change the thread count and the per-realization streams shift.
+The **numba core** spawns a NumPy `Generator` for each realization. Spread,
+spotting and extinguishing draw from that generator even when a different
+worker picks up the realization. The **Rust core** derives each stream
+from the seed and the realization index. Exact sequences can differ
+between cores and across versions.
 
-When there are more realizations than threads, the run must also use the same
-sequence of `step` windows. The kernel advances each realization to the end of
-the window before moving on to the next, so realizations sharing a thread take
-turns drawing from that thread's RNG. Splitting a window (`step(1800);
-step(3600)` instead of `step(5400)`) changes the order in which they draw, so
-every realization gets different numbers. Measured with 8 realizations on the
-numba core:
+Neither core captures RNG state in a checkpoint. To replay a continuation,
+call `reseed()` with the same seed before both the original continuation
+and its replay. See [Reproducibility](checkpoints.md#reproducibility).
+
+### Earlier numba results
+
+The old numba implementation shared a random stream among realizations
+on each thread. Changing the thread count or splitting a window could
+change the draw order. These measurements with 8 realizations, reported
+in `62e571d`, apply only to the old per-thread implementation.
 
 | threads | split windows bitwise-equal to one window? |
 |---:|---|
 | 1 | no |
 | 4 | no |
 | 8 | yes |
-
-Both runs are valid samples of the same ensemble, but a seeded run is
-repeatable only if the caller keeps both the thread count and the output
-cadence fixed (a different CLI output interval, or a front end that advances
-in irregular steps, breaks it). With one realization, or at least one thread
-per realization, the windows do not matter.
-
-The **Rust core** seeds each *realization* independently (from
-`seed ⊕ realization`), so a seeded run is bitwise reproducible **regardless
-of thread count and of how the run is split into `step` windows** — the same 100 realizations come out identically on 1 or 32
-threads. This also makes tile freezing provably behaviour-neutral: it never
-perturbs the RNG stream.
-
-Neither core captures RNG state in a checkpoint, so a run resumed from a
-checkpoint is statistically — not bitwise — equivalent to the original
-continuation, unless you `reseed()` explicitly. See
-[Reproducibility](checkpoints.md#reproducibility).
 
 ## Performance
 
@@ -89,7 +80,7 @@ grid size in either case. The Rust core additionally trims peak RSS (owned
 per-realization pools, no shared over-allocation) and removes JIT warm-up
 from the first step.
 
-Representative measurements on the development machine — a homogeneous
+Measurements on the development machine before the numba RNG change — a homogeneous
 1000×1000 grassland grid, 100 realizations, 12 simulated hours, point
 ignition, spotting disabled, fixed seed, via `benchmarks/compare_cores.py`
 (numba JIT warm-up excluded from the timed loop):
@@ -152,9 +143,9 @@ set) and installs the resulting `propagator_rust` wheel. Until it is built,
   reference for correctness. Best for interactive/exploratory work,
   development, and any environment where building a native wheel is
   inconvenient.
-- **Rust** — for throughput and memory-bound runs: large grids, many
-  realizations, long horizons, batch/operational pipelines, and
-  thread-count-independent reproducibility. Requires building the wheel once.
+- **Rust** — for throughput and memory-bound runs on large grids, many
+  realizations, long horizons and batch/operational pipelines. Requires
+  building the wheel once.
 
 Both honour the same checkpoints, domain growth and freezing semantics, so
 you can develop against numba and deploy on Rust without changing your

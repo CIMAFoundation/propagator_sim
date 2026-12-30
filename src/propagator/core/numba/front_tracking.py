@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 from numba import njit, prange  # type: ignore
+from numba.typed import List  # type: ignore
 
 from propagator.core.constants import NO_FUEL
 
@@ -14,6 +15,7 @@ from .propagation import (
     compute_spotting,
     try_spread_to_neighbour,
 )
+from .rng import random
 from .tiles import (
     FLAG_FIRE,
     FLAG_SPOT_GEN,
@@ -169,6 +171,7 @@ def advance_front_until(
     out_of_bounds: npt.NDArray[np.int8],
     track_spotting: bool,
     halt_on_boundary: bool,
+    rngs: List | None = None,
 ) -> None:
     n_realizations = sizes.shape[0]
     n_rows = veg.shape[0]
@@ -179,6 +182,8 @@ def advance_front_until(
         if overflow[realization] != 0:
             continue
 
+        # Only this iteration may advance this realization's generator.
+        rng = None if rngs is None else rngs[np.int64(realization)]
         while sizes[realization] > 0:
             if event_times[realization, 0] > end_time:
                 break
@@ -296,6 +301,7 @@ def advance_front_until(
                     fuels,
                     p_time_fn,
                     p_moist_fn,
+                    rng,
                 )
                 if not ignites:
                     continue
@@ -328,6 +334,7 @@ def advance_front_until(
                     w_speed_r,  # type: ignore
                     fli_value,
                     fuels,
+                    rng,
                 )
                 for update in spotting_updates:
                     (
@@ -414,25 +421,24 @@ def heap_retain(
 
 @njit(cache=False, parallel=True)
 def draw_extinguish(
-    probabilities: npt.NDArray[np.float32], realizations: int
+    probabilities: npt.NDArray[np.float32],
+    realizations: int,
+    rngs: List | None = None,
 ) -> npt.NDArray[np.bool_]:
     """Outcome of an extinguish attempt per realization and attempted cell.
 
     ``probabilities`` lists the attempted cells (p > 0) in row-major order.
-    Certain cells (p >= 1) draw nothing; the others draw one uniform each,
-    realization by realization, from the kernels' per-thread RNGs. The loop
-    over realizations is a ``prange`` like the one in
-    :func:`advance_front_until`, so each realization draws on the same
-    thread as its spread and a run seeded with ``Propagator.reseed`` stays
-    reproducible (same machine and thread count).
+    Certain cells (p >= 1) draw nothing. Each other cell draws one uniform
+    from the same realization stream used by :func:`advance_front_until`.
     """
     n = probabilities.shape[0]
     out = np.zeros((realizations, n), dtype=np.bool_)
     for r in prange(realizations):
+        rng = None if rngs is None else rngs[np.int64(r)]
         for i in range(n):
             p = probabilities[i]
             if p >= 1.0:
                 out[r, i] = True
             else:
-                out[r, i] = np.random.random() < p
+                out[r, i] = random(rng) < p
     return out

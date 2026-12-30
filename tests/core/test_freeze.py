@@ -133,8 +133,6 @@ def test_fold_uses_cache_not_disk(tmp_path):
 
 
 def test_freeze_does_not_change_seeded_evolution(tmp_path):
-    # thread RNGs are process-global: run each simulation to completion
-    # with a reseed right before it, instead of interleaving
     frozen_run = make_propagator(tmp_path)
     frozen_run.reseed(11)
     for _ in range(12):
