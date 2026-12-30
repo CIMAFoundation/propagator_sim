@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
+from numba.typed import List as NumbaList  # type: ignore
 
 from propagator.core.checkpoint import (
     CHECKPOINT_VERSION,
@@ -55,9 +56,9 @@ from propagator.core.numba import (
     get_p_time_fn,
     heap_retain,
     materialize_tiles,
-    seed_rngs,
 )
 from propagator.core.numba.propagation import NEIGHBOURS
+from propagator.core.numba.rng import make_rngs
 from propagator.core.scheduler import Scheduler, SchedulerEvent
 from propagator.core.tile_store import TileStore, iter_records, parse_record
 
@@ -224,9 +225,9 @@ class Propagator:
     # shifted grids (see from_checkpoint)
     origin: tuple[int, int] = (0, 0)
 
-    # seed for the JIT kernels' per-thread RNGs; runs with the same seed
-    # are reproducible on the same machine and thread count (see reseed)
+    # Each realization keeps its stream across kernel calls and retries.
     seed: int | None = None
+    _rngs: NumbaList = field(init=False, repr=False, compare=False)
 
     # directory for freezing burned-out interior tiles to disk (see
     # freeze_inactive_tiles); None disables freezing
@@ -353,18 +354,15 @@ class Propagator:
         self._fuel_idx = build_fuel_index_grid(self.fuels, self.veg)
         if self.freeze_dir is not None:
             self._tile_store = TileStore(self.freeze_dir)
-        if self.seed is not None:
-            self.reseed(self.seed)
+        self._rngs = make_rngs(self.seed, self.realizations)
 
     def reseed(self, seed: int) -> None:
-        """Seed the JIT kernels' per-thread RNGs deterministically.
+        """Reset this simulator's per-realization random streams.
 
-        Runs with the same seed, machine and numba thread count
-        (``NUMBA_NUM_THREADS``) are bitwise reproducible; results are not
-        portable across different thread counts. Call after restoring a
-        checkpoint to make the continuation deterministic.
+        Each realization draws independently of worker scheduling. Call
+        after restoring a checkpoint to make the continuation deterministic.
         """
-        seed_rngs(int(seed))
+        self._rngs = make_rngs(seed, self.realizations)
 
     def compute_fire_probability(self) -> npt.NDArray[np.floating]:
         """Return mean burn probability across realizations for each cell.
@@ -759,7 +757,9 @@ class Propagator:
         if attempted.size == 0:
             return 0
         outcomes = draw_extinguish(
-            np.ascontiguousarray(flat_p[attempted]), int(self.realizations)
+            np.ascontiguousarray(flat_p[attempted]),
+            int(self.realizations),
+            self._rngs,
         )
         cleared = [attempted[outcomes[r]] for r in range(self.realizations)]
         offsets = np.asarray(NEIGHBOURS, dtype=np.int64)
@@ -1195,6 +1195,7 @@ class Propagator:
                 out_of_bounds,
                 self.do_spotting,
                 halt_on_boundary,
+                self._rngs,
             )
 
             if int(np.sum(self._front_overflow)) == 0:

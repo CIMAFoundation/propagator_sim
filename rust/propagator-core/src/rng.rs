@@ -1,9 +1,8 @@
 //! Per-realization random number generation.
 //!
-//! Unlike the Python/numba implementation (per-thread RNGs, reproducible
-//! only for a fixed thread count), each realization owns its own
-//! xoshiro256++ stream seeded from `(base_seed, realization)`. Runs with
-//! the same seed are bitwise reproducible regardless of thread count.
+//! Each realization owns a xoshiro256++ stream seeded from
+//! `(base_seed, realization)`. Runs with the same seed are bitwise
+//! reproducible regardless of thread count.
 
 #[derive(Clone, Debug)]
 pub struct Rng {

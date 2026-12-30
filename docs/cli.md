@@ -76,7 +76,7 @@ files and raster tiles under the selected directory layout.
 | `--fuzzy_freeze_threshold F` | optional | Rust core only, requires `--freeze_dir`: also page out "cold" tiles with at least this fraction (0–1) of burnt or fuel-free cells and no nearby front event; they are loaded back on demand, so results are unchanged (see [Fuzzy freezing](checkpoints.md#fuzzy-freezing-rust-core-only)). |
 | `--fuzzy_freeze_margin N` | `1` | Fuzzy freezing: keep tiles within `N` tiles of a pending front event in memory. |
 | `--edge_cache_trim_margin N` | `1` | Rust core: after each output, free edge-cache blocks with no pending front event within `N` tiles; results are unchanged. `null` disables (see [Edge-cache trimming](checkpoints.md#edge-cache-trimming-rust-core-only)). |
-| `--seed N` | optional | Seed the simulation RNGs for reproducible runs (fixed machine and thread count). |
+| `--seed N` | optional | Seed each realization for [reproducible runs](checkpoints.md#reproducibility) across thread counts. |
 | `--output PATH` | required | Destination directory; created if missing. Stores GeoTIFF, GeoJSON, and JSON outputs. |
 | `--isochrones FLOAT …` | `0.5 0.75 0.9` | Probability thresholds for GeoJSON isochrone export. Repeat the flag to set multiple values. |
 | `--record` | flag, default off | When enabled, saves a Rich console log in the output directory. |

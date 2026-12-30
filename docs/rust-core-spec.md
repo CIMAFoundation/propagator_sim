@@ -382,10 +382,9 @@ propagation window.
   the current time. `success` is a grid of per-cell probabilities of
   success (NaN or ≤ 0 = not attempted, ≥ 1 = certain; the Python cores
   also take a bool mask). Each realization draws its own outcome per cell:
-  one uniform per cell with 0 < p < 1, in row-major order, from the
-  realization's RNG (Rust) or the kernels' per-thread RNGs inside a
-  `prange` over realizations (numba), so seeded runs stay reproducible
-  and certain outcomes draw nothing. Where it succeeds, every pending front
+  one uniform per cell with 0 < p < 1, in row-major order. Both cores use
+  the realization's existing stream for spread, spotting and extinguishing.
+  Certain outcomes draw nothing. Where it succeeds, every pending front
   event *into* the cell is dropped, and so is every contact-spread event
   *from* it (each heap event records the neighbour it came from,
   `FrontHeap::src` / `_front_src`, or `SRC_EXTERNAL` = 255 for ignitions
@@ -441,8 +440,7 @@ propagation can provably never touch it again:
   unburnt fuel, so unreachable components can never ignite.
 
 Freezing must be **behaviour-neutral**: it changes neither dynamics nor
-the RNG stream (seeded runs stay bitwise identical modulo threading, see
-§9).
+the RNG stream (seeded runs stay bitwise identical, see §9).
 
 Freezing a tile: write its four arrays to the store keyed by
 `(realization, world_row, world_col)` of the tile's top-left cell
@@ -588,12 +586,12 @@ Random draws in the hot path: per-neighbour Bernoulli, ember count
 (Poisson), ember angle (uniform), ember thrust (normal), ember ignition
 (uniform).
 
-Python/numba semantics: each worker thread has its own RNG;
-`reseed(seed)` seeds thread `i` with `seed + i`. Reproducibility holds
-for a fixed machine and thread count only, because realizations are
-statically partitioned over threads.
+The Python/numba core spawns one NumPy `Generator` per realization.
+`reseed(seed)` recreates all streams on that simulator. Each stream
+persists across `step` windows and kernel retries, independently of
+which thread advances the realization.
 
-**Rust requirement (improvement)**: give each *realization* its own
+**Rust requirement**: give each *realization* its own
 counter-based or per-realization-seeded RNG (e.g. seeded
 `seed ⊕ realization`), making runs reproducible independently of thread
 count. Statistical family: uniform f64, Poisson, Gaussian — exact
