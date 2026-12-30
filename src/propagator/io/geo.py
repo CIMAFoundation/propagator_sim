@@ -27,9 +27,7 @@ def reproject(
         trimmed_values, src_trans = trim_values(values.copy(), src_trans)
 
     rows, cols = trimmed_values.shape
-    (west, east), (north, south) = transform.xy(
-        src_trans, [0, rows], [0, cols], offset="ul"
-    )
+    west, south, east, north = transform.array_bounds(rows, cols, src_trans)
 
     with rio.Env():
         dst_trans, dw, dh = warp.calculate_default_transform(
@@ -79,14 +77,10 @@ def trim_values(
         min_col = max(v_cols[0] - 1, 0)
         max_col = min(v_cols[-1] + 2, cols)
 
-    trim_values = values[min_row:max_row, min_col:max_col]
-    rows, cols = trim_values.shape
-
-    (west, east), (north, south) = transform.xy(
-        src_trans, [min_row, max_row], [min_col, max_col], offset="ul"
-    )
-    trim_trans = transform.from_bounds(west, south, east, north, cols, rows)
-    return trim_values, trim_trans
+    cropped = values[min_row:max_row, min_col:max_col]
+    # Shift the grid origin in pixel space, preserving rotation and shear.
+    trim_trans = src_trans * Affine.translation(min_col, min_row)
+    return cropped, trim_trans
 
 
 @dataclass(frozen=True)
